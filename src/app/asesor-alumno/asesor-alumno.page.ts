@@ -1,16 +1,24 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { IonContent, IonHeader, IonToolbar, IonButton, IonIcon, IonButtons, IonTitle } from '@ionic/angular/standalone';
+import {
+  IonContent, IonHeader, IonToolbar, IonButton, IonIcon, IonButtons, IonTitle,
+  IonRefresher, IonRefresherContent
+} from '@ionic/angular/standalone';
+import { firstValueFrom } from 'rxjs';
 import { addIcons } from 'ionicons';
 import { 
   arrowBackOutline, documentTextOutline, cloudUploadOutline, 
   documentAttachOutline, chatbubbleEllipsesOutline, timeOutline 
 } from 'ionicons/icons';
 import { DatabaseService } from '../services/database';
-import { MAX_FILE_SIZE_BYTES } from '../shared/titulacion.constants';
+import {
+  getEtiquetaDocumento as obtenerEtiquetaDocumento,
+  MAX_FILE_SIZE_BYTES
+} from '../shared/titulacion.constants';
 import { NotificacionService } from '../services/notificacion.service';
+import { ScreenRefreshController, mismaRespuesta } from '../shared/screen-refresh';
 
 @Component({
   selector: 'app-asesor-alumno',
@@ -19,10 +27,10 @@ import { NotificacionService } from '../services/notificacion.service';
   standalone: true,
   imports: [
     CommonModule, FormsModule, IonContent, IonHeader, IonToolbar, 
-    IonButton, IonIcon, IonButtons, IonTitle
+    IonButton, IonIcon, IonButtons, IonTitle, IonRefresher, IonRefresherContent
   ]
 })
-export class AsesorAlumnoPage implements OnInit {
+export class AsesorAlumnoPage implements OnInit, OnDestroy {
 
   nombreAsesor: string = '';
   nombreArchivo: string = '';
@@ -36,6 +44,7 @@ export class AsesorAlumnoPage implements OnInit {
   errorCargaDocumento = false;
   errorCargaRetroalimentacion = false;
   subiendoDocumento = false;
+  private readonly actualizacion = new ScreenRefreshController();
 
   constructor(
     private router: Router,
@@ -46,6 +55,10 @@ export class AsesorAlumnoPage implements OnInit {
       arrowBackOutline, documentTextOutline, cloudUploadOutline, 
       documentAttachOutline, chatbubbleEllipsesOutline, timeOutline 
     });
+  }
+
+  getEtiquetaDocumento(clave: string): string {
+    return obtenerEtiquetaDocumento(clave);
   }
 
   ngOnInit() {
@@ -60,77 +73,83 @@ export class AsesorAlumnoPage implements OnInit {
         return;
       }
       const usuario = JSON.parse(sesion);
-      this.usuarioId = usuario.id;
-      this.cargarDatosAsesor(usuario);
-      this.cargarDocumentoProyecto();
-      this.cargarRetroalimentacion();
+      this.usuarioId = String(usuario?.id ?? '');
     } catch (error) {
       console.error('No se pudo leer la sesión del estudiante.', error);
       void this.notificacion.error('No se pudieron cargar los datos de tu sesión.');
     }
   }
 
-  cargarDatosAsesor(usuario: any) {
-    this.dbService.getUsuario(usuario.id).subscribe({
-      next: (data: any) => {
-        if (data.asesor_asignado_id) {
-          this.dbService.getUsuario(data.asesor_asignado_id.toString()).subscribe({
-            next: (asesor: any) => {
-              this.nombreAsesor = `${asesor.nombre} ${asesor.primer_apellido}`;
-            },
-            error: (error) => {
-              this.errorCargaUsuario = true;
-              console.error('No se pudo cargar el asesor asignado.', error);
-              void this.notificacion.error('Error al cargar los datos del asesor.');
-            }
-          });
-        } else {
-          this.nombreAsesor = 'Sin asesor asignado';
-          void this.notificacion.info('Aún no tienes un asesor asignado.');
-        }
-      },
-      error: (error) => {
+  ionViewWillEnter(): void {
+    if (!this.usuarioId) return;
+    this.actualizacion.start(
+      () => this.actualizarDatos(),
+      () => {
         this.errorCargaUsuario = true;
-        console.error('No se pudo cargar el perfil del estudiante.', error);
-        void this.notificacion.error('Error al cargar los datos del estudiante.');
-      }
-    });
-  }
-
-  cargarDocumentoProyecto() {
-    this.dbService.getDocumentos(this.usuarioId).subscribe({
-      next: (docs: any[]) => {
-        this.errorCargaDocumento = false;
-        // Buscamos el documento del proyecto (paso2 - dictamen de trabajo)
-        const docProyecto = docs.find(d => d.paso === 'paso2' && d.nombre_doc === 'Dictamen de Trabajo');
-        if (docProyecto) {
-          this.nombreArchivo = docProyecto.nombre_archivo;
-          this.urlArchivo = docProyecto.ruta_archivo;
-        }
-      },
-      error: (error) => {
         this.errorCargaDocumento = true;
-        console.error('No se pudieron cargar los documentos del proyecto.', error);
-        void this.notificacion.error('Error al cargar el documento del proyecto.');
+        this.errorCargaRetroalimentacion = true;
+        void this.notificacion.error('No se pudieron actualizar los datos de tu proyecto.');
       }
-    });
+    );
   }
 
-  cargarRetroalimentacion() {
-    this.dbService.getFases(this.usuarioId).subscribe({
-      next: (fases: any[]) => {
-        this.errorCargaRetroalimentacion = false;
-        const fasesConComentario = fases.filter(f => f.comentario && f.comentario.trim() !== '');
-        if (fasesConComentario.length > 0) {
-          this.comentarioAsesor = fasesConComentario[fasesConComentario.length - 1].comentario;
-        }
-      },
-      error: (error) => {
-        this.errorCargaRetroalimentacion = true;
-        console.error('No se pudo cargar la retroalimentación del asesor.', error);
-        void this.notificacion.error('Error al cargar la retroalimentación del asesor.');
-      }
-    });
+  ionViewWillLeave(): void {
+    this.actualizacion.stop();
+  }
+
+  ngOnDestroy(): void {
+    this.actualizacion.stop();
+  }
+
+  async refrescar(event: CustomEvent): Promise<void> {
+    try {
+      await this.actualizacion.refreshNow();
+    } finally {
+      await (event.target as HTMLIonRefresherElement).complete();
+    }
+  }
+
+  private async actualizarDatos(): Promise<void> {
+    const estudiante = await firstValueFrom(this.dbService.getUsuario(this.usuarioId));
+    const asesor = estudiante?.asesor_asignado_id
+      ? await firstValueFrom(this.dbService.getUsuario(String(estudiante.asesor_asignado_id)))
+      : null;
+    const [documentosRespuesta, fasesRespuesta] = await Promise.all([
+      firstValueFrom(this.dbService.getDocumentos(this.usuarioId)),
+      firstValueFrom(this.dbService.getFases(this.usuarioId))
+    ]);
+
+    const nombreAsesor = asesor
+      ? `${asesor.nombre ?? ''} ${asesor.primer_apellido ?? ''}`.trim()
+      : 'Sin asesor asignado';
+    if (this.nombreAsesor !== nombreAsesor) this.nombreAsesor = nombreAsesor;
+
+    const documentos = Array.isArray(documentosRespuesta) ? documentosRespuesta : [];
+    const documentoProyecto = documentos.find((documento: any) =>
+      documento?.paso === 'paso2' && documento?.nombre_doc === 'Dictamen de Trabajo'
+    );
+    if (!this.subiendoDocumento) {
+      const nombreArchivo = typeof documentoProyecto?.nombre_archivo === 'string'
+        ? documentoProyecto.nombre_archivo
+        : '';
+      const urlArchivo = typeof documentoProyecto?.ruta_archivo === 'string'
+        ? documentoProyecto.ruta_archivo
+        : '';
+      if (this.nombreArchivo !== nombreArchivo) this.nombreArchivo = nombreArchivo;
+      if (this.urlArchivo !== urlArchivo) this.urlArchivo = urlArchivo;
+    }
+
+    const fases = Array.isArray(fasesRespuesta) ? fasesRespuesta : [];
+    const comentarios = fases.filter((fase: any) =>
+      typeof fase?.comentario === 'string' && fase.comentario.trim()
+    );
+    const comentario = comentarios.length
+      ? comentarios[comentarios.length - 1].comentario
+      : '';
+    if (!mismaRespuesta(this.comentarioAsesor, comentario)) this.comentarioAsesor = comentario;
+    this.errorCargaUsuario = false;
+    this.errorCargaDocumento = false;
+    this.errorCargaRetroalimentacion = false;
   }
 
   async seleccionarYSubirArchivo() {
@@ -201,11 +220,11 @@ export class AsesorAlumnoPage implements OnInit {
         this.nombreArchivo = archivo.name;
         this.urlArchivo = response.url;
         this.subiendoDocumento = false;
-        void this.notificacion.exito('Proyecto enviado a tu asesor correctamente.');
+        void this.notificacion.exito(`${this.getEtiquetaDocumento('Dictamen de Trabajo')} subido correctamente.`);
       },
       error: (error) => {
         this.subiendoDocumento = false;
-        console.error('Error al subir el Dictamen de Trabajo.', error);
+        console.error(`Error al subir ${this.getEtiquetaDocumento('Dictamen de Trabajo')}.`, error);
         void this.reintentarSubida(archivo);
       }
     });

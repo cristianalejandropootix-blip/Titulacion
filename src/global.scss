@@ -25,18 +25,8 @@
 @import "@ionic/angular/css/text-transformation.css";
 @import "@ionic/angular/css/flex-utils.css";
 
-/**
- * Ionic Dark Mode
- * -----------------------------------------------------
- * For more info, please see:
- * https://ionicframework.com/docs/theming/dark-mode
- */
-
-/* @import "@ionic/angular/css/palettes/dark.always.css"; */
-/* @import "@ionic/angular/css/palettes/dark.class.css"; */
-@import '@ionic/angular/css/palettes/dark.system.css';
-
 :root {
+  color-scheme: light;
   --mensaje-error-color: #b91c1c;
   --mensaje-exito-color: #166534;
   --mensaje-advertencia-color: #854d0e;
@@ -211,6 +201,8 @@ ion-popover.select-app ion-select-popover ion-item.item-radio-checked {
   --ion-background-color: #000000;
   --ion-text-color: #ffffff;
   --ion-color-primary: #ffff00;
+  --ion-color-primary-contrast: #000000;
+  --ion-color-primary-contrast-rgb: 0, 0, 0;
   --ion-card-background: #1a1a1a;
   --estado-revision-bg: #000000;
   --estado-revision-text: #ffff00;

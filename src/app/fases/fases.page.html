@@ -10,6 +10,9 @@
 </ion-header>
 
 <ion-content class="ion-padding">
+  <ion-refresher slot="fixed" (ionRefresh)="refrescar($event)">
+    <ion-refresher-content pullingText="Desliza para actualizar" refreshingText="Actualizando..."></ion-refresher-content>
+  </ion-refresher>
   <div class="fases-container">
 
     <div class="welcome-banner">
@@ -22,7 +25,7 @@
     <p *ngIf="errorCargaDocumentos" class="empty-state-message">No se pudieron cargar los documentos de la etapa.</p>
 
     <div class="accordion-stack">
-      <div *ngFor="let fase of listaFases" class="accordion-item" [ngClass]="{'fase-locked': fase.bloqueada}">
+      <div *ngFor="let fase of listaFases; trackBy: trackByFase" class="accordion-item" [ngClass]="{'fase-locked': fase.bloqueada}">
         
         <div class="accordion-header" [ngClass]="getClaseEstado(fase.estado)" (click)="toggleFase(fase)">
           <div class="fase-title-block">
@@ -50,7 +53,7 @@
             <div class="review-stage-info-heading">
               <ion-icon [name]="fase.id === 'paso2' ? 'school-outline' : 'business-outline'" aria-hidden="true"></ion-icon>
               <div>
-                <h4>{{ fase.id === 'paso2' ? 'Revisión de Academia' : 'Revisión de Servicios Escolares' }}</h4>
+                <h4>{{ fase.id === 'paso2' ? getEtiquetaDocumento('Dictamen de Trabajo') : 'Revisión de Servicios Escolares' }}</h4>
                 <ion-badge class="estado-badge" [ngClass]="getClaseEstado(fase.estado)">
                   {{ getEtiquetaEstado(fase.estado) }}
                 </ion-badge>
@@ -94,14 +97,14 @@
           <p class="section-indicator">Archivos y Requisitos:</p>
 
           <div class="docs-inside-list">
-            <div *ngFor="let doc of fase.documentos" class="doc-row-item">
+            <div *ngFor="let doc of fase.documentos; trackBy: trackByDocumento" class="doc-row-item">
               <div class="doc-meta">
                 <ion-icon 
                   [name]="doc.urlArchivo ? 'checkmark-circle-outline' : 'document-outline'" 
                   [ngClass]="{'icon-active': doc.urlArchivo, 'icon-empty': !doc.urlArchivo}">
                 </ion-icon>
                 <div class="doc-text">
-                  <h5>{{ doc.nombreDoc }}</h5>
+                  <h5>{{ getEtiquetaDocumento(doc.nombreDoc) }}</h5>
                   <ion-badge
                     *ngIf="doc.estado"
                     class="estado-badge document-state-badge"

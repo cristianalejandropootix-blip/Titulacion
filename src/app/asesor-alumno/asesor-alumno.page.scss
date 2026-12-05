@@ -32,6 +32,8 @@ ion-header, ion-toolbar, ion-content {
 
 .section-indicator {
   color: #1B396A !important; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin: 25px 0 12px 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* --- TARJETA DE CARGA DE ARCHIVOS --- */

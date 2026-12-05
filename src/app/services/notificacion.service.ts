@@ -57,7 +57,8 @@ export class NotificacionService {
         textoCancelar: opciones.textoCancelar ?? 'Cancelar'
       },
       cssClass: 'mensaje-app-modal',
-      backdropDismiss: true,
+      backdropDismiss: false,
+      canDismiss: async (_data, role) => role === 'confirm' || role === 'cancel',
       showBackdrop: true,
       animated: true
     });
@@ -85,7 +86,10 @@ export class NotificacionService {
         component: MensajeAppComponent,
         componentProps: { tipo, mensaje, titulo },
         cssClass: 'mensaje-app-modal',
-        backdropDismiss: true,
+        backdropDismiss: tipo !== 'error',
+        canDismiss: tipo === 'error'
+          ? async (_data, role) => role === 'accept'
+          : true,
         showBackdrop: true,
         animated: true
       });

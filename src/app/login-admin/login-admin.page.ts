@@ -114,7 +114,13 @@ export class LoginAdminPage {
         const usuarioSesion = this.loginRole === 'coordinador'
           ? usuario
           : { ...usuario, rol: rolRespuesta };
-        sessionStorage.setItem('usuario', JSON.stringify(usuarioSesion));
+        try {
+          sessionStorage.setItem('usuario', JSON.stringify(usuarioSesion));
+        } catch (error) {
+          console.error('No se pudo guardar la sesión del usuario.', error);
+          void this.notificacion.error('No se pudo guardar la sesión. Inténtalo de nuevo.');
+          return;
+        }
         void this.router.navigate([this.panelPath]).catch((error) => {
           console.error('No se pudo abrir el panel seleccionado.', error);
           void this.notificacion.error('No se pudo abrir el panel seleccionado.');

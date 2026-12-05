@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'io.ionic.starter',
-  appName: 'app-titulacion',
+  appId: 'mx.tecnm.conkal.titulacion',
+  appName: 'App Titulación',
   webDir: 'www',
   server: {
     androidScheme: 'https',

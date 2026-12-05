@@ -1,6 +1,10 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { IonContent, IonButton, IonIcon } from '@ionic/angular/standalone';
+import {
+  IonContent, IonButton, IonIcon, IonHeader, IonToolbar, IonTitle, IonButtons,
+  IonRefresher, IonRefresherContent
+} from '@ionic/angular/standalone';
+import { firstValueFrom } from 'rxjs';
 import { addIcons } from 'ionicons';
 import { 
   arrowBackOutline, personCircleOutline, 
@@ -9,18 +13,24 @@ import {
 import { Router } from '@angular/router';
 import { DatabaseService } from '../services/database';
 import { NotificacionService } from '../services/notificacion.service';
+import { ScreenRefreshController, mismaRespuesta } from '../shared/screen-refresh';
 
 @Component({
   selector: 'app-profesores',
   templateUrl: './profesores.page.html',
   styleUrls: ['./profesores.page.scss'],
   standalone: true,
-  imports: [CommonModule, IonContent, IonButton, IonIcon]
+  imports: [
+    CommonModule, IonContent, IonButton, IonIcon, IonHeader, IonToolbar, IonTitle,
+    IonButtons, IonRefresher, IonRefresherContent
+  ]
 })
-export class ProfesoresPage implements OnInit {
+export class ProfesoresPage implements OnInit, OnDestroy {
 
   asesor: any = null;
   coordinador: any = null;
+  private usuarioId = '';
+  private readonly actualizacion = new ScreenRefreshController();
 
   constructor(
     private router: Router,
@@ -34,7 +44,6 @@ export class ProfesoresPage implements OnInit {
   }
 
   ngOnInit() {
-    this.cargarCoordinador();
     try {
       const sesion = sessionStorage.getItem('usuario');
       if (!sesion) {
@@ -46,48 +55,48 @@ export class ProfesoresPage implements OnInit {
         return;
       }
       const usuario = JSON.parse(sesion);
-      this.dbService.getUsuario(usuario.id).subscribe({
-        next: (data: any) => {
-          if (data.asesor_asignado_id) {
-            this.dbService.getUsuario(data.asesor_asignado_id.toString()).subscribe({
-              next: (asesor: any) => {
-                this.asesor = asesor;
-                if (!asesor) void this.notificacion.info('No se encontró información del asesor.');
-              },
-              error: (error) => {
-                console.error('Error al cargar los datos del asesor.', error);
-                this.asesor = null;
-                void this.notificacion.error('Error al cargar los datos del asesor.');
-              }
-            });
-          } else {
-            this.asesor = null;
-            void this.notificacion.info('Aún no tienes un asesor asignado por el departamento.');
-          }
-        },
-        error: (error) => {
-          console.error('Error al cargar los datos del estudiante para el directorio.', error);
-          void this.notificacion.error('Error al cargar los datos del estudiante.');
-        }
-      });
+      this.usuarioId = String(usuario?.id ?? '');
     } catch (error) {
       console.error('No se pudo leer la sesión del estudiante en el directorio.', error);
       void this.notificacion.error('No se pudieron cargar los datos de tu sesión.');
     }
   }
 
-  cargarCoordinador() {
-    this.dbService.getCoordinador().subscribe({
-      next: (data: any) => {
-        this.coordinador = data;
-        if (!data) void this.notificacion.info('No se encontró información del coordinador.');
-      },
-      error: (error) => {
-        console.error('Error al cargar los datos del coordinador.', error);
-        this.coordinador = null;
-        void this.notificacion.error('Error al cargar los datos del coordinador.');
-      }
-    });
+  ionViewWillEnter(): void {
+    if (!this.usuarioId) return;
+    this.actualizacion.start(
+      () => this.actualizarDatos(),
+      () => void this.notificacion.error('No se pudieron actualizar los datos del directorio.')
+    );
+  }
+
+  ionViewWillLeave(): void {
+    this.actualizacion.stop();
+  }
+
+  ngOnDestroy(): void {
+    this.actualizacion.stop();
+  }
+
+  async refrescar(event: CustomEvent): Promise<void> {
+    try {
+      await this.actualizacion.refreshNow();
+    } finally {
+      await (event.target as HTMLIonRefresherElement).complete();
+    }
+  }
+
+  private async actualizarDatos(): Promise<void> {
+    const [usuario, coordinador] = await Promise.all([
+      firstValueFrom(this.dbService.getUsuario(this.usuarioId)),
+      firstValueFrom(this.dbService.getCoordinador())
+    ]);
+    const asesor = usuario?.asesor_asignado_id
+      ? await firstValueFrom(this.dbService.getUsuario(String(usuario.asesor_asignado_id)))
+      : null;
+
+    if (!mismaRespuesta(this.coordinador, coordinador)) this.coordinador = coordinador ?? null;
+    if (!mismaRespuesta(this.asesor, asesor)) this.asesor = asesor ?? null;
   }
 
   async contactarCorreo(correo: string) {

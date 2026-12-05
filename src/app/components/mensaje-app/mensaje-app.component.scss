@@ -40,6 +40,7 @@ p {
   color: var(--mensaje-text-color);
   font-size: 1rem;
   line-height: 1.5;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 

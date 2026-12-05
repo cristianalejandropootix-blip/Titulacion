@@ -10,6 +10,9 @@
 </ion-header>
 
 <ion-content class="ion-padding">
+  <ion-refresher slot="fixed" (ionRefresh)="refrescar($event)">
+    <ion-refresher-content pullingText="Desliza para actualizar" refreshingText="Actualizando..."></ion-refresher-content>
+  </ion-refresher>
   <div class="main-panel-container">
 
     <div class="welcome-banner">
@@ -20,12 +23,12 @@
     <p class="section-indicator">Mis Egresados Asignados ({{ misAlumnos.length }})</p>
 
     <p *ngIf="errorCargaAlumnos" class="empty-state-message">No se pudieron cargar tus egresados asignados.</p>
-    <div *ngIf="misAlumnos.length === 0" style="text-align:center; color:#888; padding:20px;">
+    <div *ngIf="!errorCargaAlumnos && misAlumnos.length === 0" style="text-align:center; color:#888; padding:20px;">
       No tienes egresados asignados aún. El coordinador debe asignarte egresados.
     </div>
 
     <div class="student-list-container">
-      <div *ngFor="let alumno of misAlumnos" class="student-list-item" (click)="revisarProyectoAlumno(alumno)">
+      <div *ngFor="let alumno of misAlumnos; trackBy: trackByAlumno" class="student-list-item" (click)="revisarProyectoAlumno(alumno)">
         <div class="student-avatar">
           <ion-icon name="person-circle-outline"></ion-icon>
         </div>
@@ -41,7 +44,12 @@
   </div>
 
   <!-- MODAL SIMPLIFICADO — Solo proyecto y retroalimentación -->
-  <ion-modal [isOpen]="isModalOpen" (didDismiss)="cerrarModal()" class="premium-admin-modal">
+  <ion-modal
+    [isOpen]="isModalOpen"
+    [backdropDismiss]="false"
+    [canDismiss]="puedeCerrarModal"
+    (didDismiss)="modalDismissed()"
+    class="premium-admin-modal">
     <ng-template>
       <ion-header lines="none">
         <ion-toolbar class="modal-toolbar">
@@ -70,10 +78,10 @@
             El egresado aún no ha subido su proyecto.
           </div>
           <div class="modal-docs-list">
-            <div *ngFor="let doc of documentosAlumno" class="pdf-box">
+            <div *ngFor="let doc of documentosAlumno; trackBy: trackByDocumento" class="pdf-box">
               <ion-icon name="document-attach-outline" class="pdf-icon"></ion-icon>
               <div class="pdf-info">
-                <p class="doc-title-main">{{ doc.nombre_doc }}</p>
+                <p class="doc-title-main">{{ getEtiquetaDocumento(doc.nombre_doc) }}</p>
                 <p class="file-name-sub">{{ doc.nombre_archivo }}</p>
                 <ion-button fill="clear" size="small" (click)="verDocumento(doc.ruta_archivo)">
                   <ion-icon slot="start" name="eye-outline"></ion-icon>

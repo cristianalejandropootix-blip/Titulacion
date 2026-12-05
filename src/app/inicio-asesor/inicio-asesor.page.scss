@@ -142,7 +142,10 @@ ion-header, ion-toolbar, ion-content {
 
   .pdf-icon { color: #b91c1c !important; font-size: 32px; }
   .pdf-info {
+    min-width: 0;
+    flex: 1;
     p { color: #000000 !important; margin: 0; font-size: 0.88rem; font-weight: 600; }
+    .doc-title-main { height: auto; white-space: normal; overflow-wrap: anywhere; }
     a { color: #1B396A !important; font-weight: 700; font-size: 0.82rem; text-decoration: none; }
   }
 }

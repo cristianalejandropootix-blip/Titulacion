@@ -10,6 +10,9 @@
 </ion-header>
 
 <ion-content class="ion-padding">
+  <ion-refresher slot="fixed" (ionRefresh)="refrescar($event)">
+    <ion-refresher-content pullingText="Desliza para actualizar" refreshingText="Actualizando..."></ion-refresher-content>
+  </ion-refresher>
   <div class="asesor-container">
 
     <div class="welcome-banner">
@@ -18,7 +21,7 @@
     </div>
     <p *ngIf="errorCargaUsuario" class="empty-state-message">No se pudieron cargar los datos del estudiante o su asesor.</p>
 
-    <p class="section-indicator">Tu Archivo de Proyecto</p>
+    <p class="section-indicator">{{ getEtiquetaDocumento('Dictamen de Trabajo') }}</p>
 
     <p *ngIf="errorCargaDocumento" class="empty-state-message">No se pudo cargar el archivo del proyecto.</p>
     <div class="upload-card">

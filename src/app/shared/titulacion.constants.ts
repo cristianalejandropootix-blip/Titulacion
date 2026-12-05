@@ -1,5 +1,40 @@
 export const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024;
 
+export const DOCUMENTOS_ETAPAS = [
+  {
+    clave: 'Solicitud de Titulación (según opción elegida)',
+    etiqueta: 'Solicitud para la Titulación Integral'
+  },
+  {
+    clave: 'Constancia de Inglés',
+    etiqueta: 'Constancia o Certificado de Acreditación de Lengua Extranjera'
+  },
+  {
+    clave: 'Certificado Completo de Estudios',
+    etiqueta: 'Certificado de Estudios Totales / Terminación de Estudios'
+  },
+  {
+    clave: 'Verificación de Documentos',
+    etiqueta: 'Constancia de Verificación de Documentos / Cotejo de Expediente'
+  },
+  {
+    clave: 'Registro de Proyecto',
+    etiqueta: 'Formato de Registro de Proyecto para Titulación Integral'
+  },
+  {
+    clave: 'Dictamen de Trabajo',
+    etiqueta: 'Dictamen de Anteproyecto / Dictamen de Academia (Anexo IV)'
+  },
+  {
+    clave: 'Emisión de Solicitud de Acto Protocolario',
+    etiqueta: 'Solicitud del Acto Protocolario para la Titulación Integral (acompañada de la Autorización del Informe Final)'
+  }
+] as const;
+
+export function getEtiquetaDocumento(clave: string): string {
+  return DOCUMENTOS_ETAPAS.find(documento => documento.clave === clave)?.etiqueta ?? clave;
+}
+
 const ESTADOS_FASE = {
   revision: 'En Revisión',
   aprobada: 'Aprobado',

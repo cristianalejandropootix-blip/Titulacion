@@ -1,8 +1,12 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { IonContent, IonHeader, IonToolbar, IonButton, IonIcon, IonButtons, IonTitle } from '@ionic/angular/standalone';
+import {
+  IonContent, IonHeader, IonToolbar, IonButton, IonIcon, IonButtons, IonTitle,
+  IonRefresher, IonRefresherContent
+} from '@ionic/angular/standalone';
+import { firstValueFrom } from 'rxjs';
 import { addIcons } from 'ionicons';
 import { 
   arrowBackOutline, documentOutline, documentTextOutline, cloudUploadOutline, 
@@ -11,8 +15,14 @@ import {
   schoolOutline, businessOutline
 } from 'ionicons/icons';
 import { DatabaseService } from '../services/database';
-import { getClaseEstadoFase, getEtiquetaEstadoFase, MAX_FILE_SIZE_BYTES } from '../shared/titulacion.constants';
+import {
+  getClaseEstadoFase,
+  getEtiquetaDocumento as obtenerEtiquetaDocumento,
+  getEtiquetaEstadoFase,
+  MAX_FILE_SIZE_BYTES
+} from '../shared/titulacion.constants';
 import { NotificacionService } from '../services/notificacion.service';
+import { ScreenRefreshController, mismaRespuesta } from '../shared/screen-refresh';
 import {
   extraerFechaProtocolaria,
   formatearFechaProtocolaria,
@@ -25,9 +35,12 @@ import {
   templateUrl: './fases.page.html',
   styleUrls: ['./fases.page.scss'],
   standalone: true,
-  imports: [CommonModule, FormsModule, IonContent, IonHeader, IonToolbar, IonButton, IonIcon, IonButtons, IonTitle]
+  imports: [
+    CommonModule, FormsModule, IonContent, IonHeader, IonToolbar, IonButton,
+    IonIcon, IonButtons, IonTitle, IonRefresher, IonRefresherContent
+  ]
 })
-export class FasesPage implements OnInit {
+export class FasesPage implements OnInit, OnDestroy {
 
   faseAbierta: string | null = 'paso1';
   usuarioId: string = '';
@@ -36,8 +49,7 @@ export class FasesPage implements OnInit {
   enviandoRevision = false;
   subiendoDocumento = false;
   fechaProtocolariaVigente: string | null = null;
-  private temporizadorFechaProtocolaria: ReturnType<typeof setInterval> | null = null;
-  private readonly alCambiarVisibilidad = () => this.actualizarEstadoFechaProtocolaria();
+  private readonly actualizacion = new ScreenRefreshController();
   private fechaEstadoActualizado = Date.now();
   private fechaProtocolariaEncontradaEnFases = false;
   readonly maxFileSizeBytes = MAX_FILE_SIZE_BYTES;
@@ -137,42 +149,107 @@ export class FasesPage implements OnInit {
 
   ionViewWillEnter(): void {
     if (!this.usuarioId) return;
-    this.fechaProtocolariaVigente = null;
-    this.fechaProtocolariaEncontradaEnFases = false;
-    this.cargarFases();
-    this.cargarDocumentos();
-    this.cargarFechaProtocolaria();
-    this.actualizarEstadoFechaProtocolaria();
-    document.addEventListener('visibilitychange', this.alCambiarVisibilidad);
-    if (this.temporizadorFechaProtocolaria === null) {
-      this.temporizadorFechaProtocolaria = setInterval(
-        this.alCambiarVisibilidad,
-        30_000
-      );
-    }
+    this.actualizacion.start(
+      () => this.actualizarDatos(),
+      () => {
+        this.errorCargaFases = true;
+        this.errorCargaDocumentos = true;
+        void this.notificacion.error('No se pudieron actualizar los datos de titulación.');
+      }
+    );
   }
 
   ionViewWillLeave(): void {
-    document.removeEventListener('visibilitychange', this.alCambiarVisibilidad);
-    if (this.temporizadorFechaProtocolaria !== null) {
-      clearInterval(this.temporizadorFechaProtocolaria);
-      this.temporizadorFechaProtocolaria = null;
+    this.actualizacion.stop();
+  }
+
+  ngOnDestroy(): void {
+    this.actualizacion.stop();
+  }
+
+  async refrescar(event: CustomEvent): Promise<void> {
+    try {
+      await this.actualizacion.refreshNow();
+    } finally {
+      await (event.target as HTMLIonRefresherElement).complete();
     }
   }
 
-  private cargarFechaProtocolaria(): void {
-    this.dbService.getUsuario(this.usuarioId).subscribe({
-      next: (respuesta: any) => {
-        const fecha = this.extraerFechaProtocolariaRespuesta(respuesta);
-        if (fecha || !this.fechaProtocolariaEncontradaEnFases) {
-          this.actualizarFechaProtocolaria(fecha);
-        }
-      },
-      error: (error) => {
-        console.error('No se pudo cargar la fecha de acto protocolario.', error);
-        void this.notificacion.error('No se pudo consultar la fecha de acto protocolario.');
-      }
+  private async actualizarDatos(): Promise<void> {
+    const [fasesRespuesta, documentosRespuesta, usuario] = await Promise.all([
+      firstValueFrom(this.dbService.getFases(this.usuarioId)),
+      firstValueFrom(this.dbService.getDocumentos(this.usuarioId)),
+      firstValueFrom(this.dbService.getUsuario(this.usuarioId))
+    ]);
+    const fases = Array.isArray(fasesRespuesta) ? fasesRespuesta.filter(Boolean) : [];
+    const documentos = Array.isArray(documentosRespuesta) ? documentosRespuesta.filter(Boolean) : [];
+
+    this.errorCargaFases = false;
+    this.errorCargaDocumentos = false;
+    this.aplicarFases(fases);
+    this.aplicarDocumentos(documentos);
+
+    const fechaFases = extraerFechaProtocolaria(fases) ??
+      fases.map((fase: any) => extraerFechaProtocolaria(fase)).find((fecha): fecha is string => fecha !== null);
+    const fechaUsuario = this.extraerFechaProtocolariaRespuesta(usuario);
+    if (fechaFases || fechaUsuario) {
+      this.actualizarFechaProtocolaria(fechaFases ?? fechaUsuario);
+    } else if (!this.fechaProtocolariaVigente) {
+      this.actualizarFechaProtocolaria(null);
+    }
+    this.fechaProtocolariaEncontradaEnFases = true;
+    this.actualizarEstadoFechaProtocolaria();
+  }
+
+  private aplicarFases(fases: any[]): void {
+    const estadosSiguientes = this.listaFases.map((fase) => {
+      const datosFase = fases.find((item: any) => item?.paso === fase.id);
+      return {
+        id: fase.id,
+        estado: typeof datosFase?.estado === 'string' ? datosFase.estado : 'Pendiente',
+        comentario: typeof datosFase?.comentario === 'string' ? datosFase.comentario : ''
+      };
     });
+    const estadosActuales = this.listaFases.map(({ id, estado, comentario }) => ({ id, estado, comentario }));
+    if (!mismaRespuesta(estadosActuales, estadosSiguientes)) {
+      for (const siguiente of estadosSiguientes) {
+        const fase = this.listaFases.find((item) => item.id === siguiente.id);
+        if (!fase) continue;
+        if (fase.estado !== siguiente.estado) fase.estado = siguiente.estado;
+        if (fase.comentario !== siguiente.comentario) fase.comentario = siguiente.comentario;
+      }
+      this.actualizarBloqueos();
+    }
+    this.notificarCambiosEtapasDeRevision(fases);
+  }
+
+  private aplicarDocumentos(documentos: any[]): void {
+    if (this.subiendoDocumento) return;
+    for (const fase of this.listaFases) {
+      for (const documento of fase.documentos) {
+        const registro = documentos.find((item: any) =>
+          item?.paso === fase.id && item?.nombre_doc === documento.nombreDoc
+        );
+        if (!registro && documento.archivo instanceof File) continue;
+        const siguiente = {
+          archivo: registro?.nombre_archivo ?? null,
+          urlArchivo: typeof registro?.ruta_archivo === 'string' ? registro.ruta_archivo : '',
+          estado: typeof (registro?.estado ?? registro?.estatus) === 'string'
+            ? (registro.estado ?? registro.estatus)
+            : ''
+        };
+        const actual = {
+          archivo: documento.archivo instanceof File ? documento.archivo.name : documento.archivo,
+          urlArchivo: documento.urlArchivo,
+          estado: documento.estado
+        };
+        if (!mismaRespuesta(actual, siguiente)) {
+          documento.archivo = siguiente.archivo;
+          documento.urlArchivo = siguiente.urlArchivo;
+          documento.estado = siguiente.estado;
+        }
+      }
+    }
   }
 
   private extraerFechaProtocolariaRespuesta(respuesta: any): string | null {
@@ -233,51 +310,18 @@ export class FasesPage implements OnInit {
     this.fechaEstadoActualizado = Date.now();
   }
 
-  cargarFases() {
-    this.dbService.getFases(this.usuarioId).subscribe({
-      next: (fases: any[]) => {
-        this.errorCargaFases = false;
-        const fechaDesdeFases = extraerFechaProtocolaria(fases) ?? (Array.isArray(fases)
-          ? fases.map(fase => extraerFechaProtocolaria(fase)).find((fecha): fecha is string => fecha !== null)
-          : null);
-        this.fechaProtocolariaEncontradaEnFases = true;
-        if (fechaDesdeFases) this.actualizarFechaProtocolaria(fechaDesdeFases);
-        if (!Array.isArray(fases)) {
-          this.errorCargaFases = true;
-          console.error('La respuesta de etapas del egresado tiene un formato inesperado.', fases);
-          void this.notificacion.error('No se pudieron cargar las etapas de titulación.');
-          return;
-        }
-        this.notificarCambiosEtapasDeRevision(fases);
-        fases.forEach(faseDB => {
-          const fase = this.listaFases.find(f => f.id === faseDB.paso);
-          if (fase) {
-            fase.estado = faseDB.estado;
-            fase.comentario = faseDB.comentario || '';
-          }
-        });
-        this.actualizarBloqueos();
-      },
-      error: (error) => {
-        this.errorCargaFases = true;
-        console.error('Error al cargar las etapas del estudiante.', error);
-        void this.notificacion.error('Error al cargar las etapas de titulación.');
-      }
-    });
-  }
-
   private notificarCambiosEtapasDeRevision(fases: any[]): void {
     if (!this.usuarioId) return;
-    for (const paso of ['paso2', 'paso4']) {
-      const estado = fases.find(fase => fase?.paso === paso)?.estado;
+    for (const paso of ['paso1', 'paso2', 'paso3', 'paso4', 'paso5']) {
+      const estado = fases.find((fase: any) => fase?.paso === paso)?.estado;
       if (typeof estado !== 'string') continue;
       const clave = `estado-etapa-coordinacion:${this.usuarioId}:${paso}`;
       try {
         const estadoAnterior = localStorage.getItem(clave);
         if (estadoAnterior && estadoAnterior !== estado &&
           (estado === 'Aprobado' || estado === 'Rechazado')) {
-          const numeroEtapa = paso === 'paso2' ? '2' : '4';
-          const resultado = estado === 'Aprobado' ? 'aprobada' : 'no aprobada';
+          const numeroEtapa = paso.replace('paso', '');
+          const resultado = estado === 'Aprobado' ? 'aceptada' : 'rechazada';
           void this.notificacion.info(`Tu etapa ${numeroEtapa} fue ${resultado}.`);
         }
         localStorage.setItem(clave, estado);
@@ -285,32 +329,6 @@ export class FasesPage implements OnInit {
         console.warn(`No se pudo guardar el estado anterior de ${paso}.`, error);
       }
     }
-  }
-
-  cargarDocumentos() {
-    this.dbService.getDocumentos(this.usuarioId).subscribe({
-      next: (docs: any[]) => {
-        this.errorCargaDocumentos = false;
-        docs.forEach(doc => {
-          const fase = this.listaFases.find(f => f.id === doc.paso);
-          if (fase) {
-            const documento = fase.documentos.find(d => d.nombreDoc === doc.nombre_doc);
-            if (documento) {
-              documento.urlArchivo = doc.ruta_archivo;
-              documento.archivo = doc.nombre_archivo;
-              documento.estado = typeof (doc.estado ?? doc.estatus) === 'string'
-                ? (doc.estado ?? doc.estatus)
-                : '';
-            }
-          }
-        });
-      },
-      error: (error) => {
-        this.errorCargaDocumentos = true;
-        console.error('Error al cargar los documentos del estudiante.', error);
-        void this.notificacion.error('Error al cargar los documentos de la etapa.');
-      }
-    });
   }
 
   actualizarBloqueos() {
@@ -406,7 +424,7 @@ export class FasesPage implements OnInit {
         documento.urlArchivo = response.url;
         documento.estado = typeof response?.estado === 'string' ? response.estado : 'En Revisión';
         this.subiendoDocumento = false;
-        void this.notificacion.exito(`"${documento.nombreDoc}" subido correctamente.`);
+        void this.notificacion.exito(`${this.getEtiquetaDocumento(documento.nombreDoc)} subido correctamente.`);
       },
       error: (error) => {
         this.subiendoDocumento = false;
@@ -433,7 +451,9 @@ export class FasesPage implements OnInit {
     if (fase.id === 'paso3' && !this.puedeCargarPaso3) return;
     const faltantes = fase.documentos.filter((documento: any) => !documento.urlArchivo);
     if (faltantes.length > 0) {
-      const nombres = faltantes.map((documento: any) => `• ${documento.nombreDoc}`).join('\n');
+      const nombres = faltantes
+        .map((documento: any) => `• ${this.getEtiquetaDocumento(documento.nombreDoc)}`)
+        .join('\n');
       void this.notificacion.advertencia(
         `Por favor sube todos los documentos de esta etapa antes de enviarla a revisión.\nFaltan:\n${nombres}`
       );
@@ -466,8 +486,20 @@ export class FasesPage implements OnInit {
     return getClaseEstadoFase(estado);
   }
 
+  getEtiquetaDocumento(clave: string): string {
+    return obtenerEtiquetaDocumento(clave);
+  }
+
   getEtiquetaEstado(estado: string): string {
     return getEtiquetaEstadoFase(estado);
+  }
+
+  trackByFase(_index: number, fase: any): string {
+    return fase.id;
+  }
+
+  trackByDocumento(_index: number, documento: any): string {
+    return documento.id;
   }
 
   verArchivo(url: string) {

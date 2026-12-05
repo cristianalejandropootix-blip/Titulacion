@@ -10,6 +10,9 @@
 </ion-header>
 
 <ion-content class="ion-padding">
+  <ion-refresher slot="fixed" (ionRefresh)="refrescar($event)">
+    <ion-refresher-content pullingText="Desliza para actualizar" refreshingText="Actualizando..."></ion-refresher-content>
+  </ion-refresher>
   <div class="main-panel-container">
 
     <div class="welcome-banner">
@@ -30,8 +33,52 @@
         </ion-searchbar>
       </div>
 
+      <div class="status-filter-bar" role="group" aria-label="Filtrar egresados por estado">
+        <button
+          type="button"
+          class="status-filter-chip status-filter-chip--todo"
+          [class.is-selected]="estadoFiltro === 'todo'"
+          [attr.aria-pressed]="estadoFiltro === 'todo'"
+          (click)="seleccionarFiltroEstado('todo')">
+          Ver todo ({{ conteosEstado.todo }})
+        </button>
+        <button
+          type="button"
+          class="status-filter-chip status-filter-chip--approved"
+          [class.is-selected]="estadoFiltro === 'aprobados'"
+          [attr.aria-pressed]="estadoFiltro === 'aprobados'"
+          (click)="seleccionarFiltroEstado('aprobados')">
+          Aprobados ({{ conteosEstado.aprobados }})
+        </button>
+        <button
+          type="button"
+          class="status-filter-chip status-filter-chip--pending"
+          [class.is-selected]="estadoFiltro === 'pendientes'"
+          [attr.aria-pressed]="estadoFiltro === 'pendientes'"
+          (click)="seleccionarFiltroEstado('pendientes')">
+          Pendientes ({{ conteosEstado.pendientes }})
+        </button>
+        <button
+          type="button"
+          class="status-filter-chip status-filter-chip--rejected"
+          [class.is-selected]="estadoFiltro === 'rechazados'"
+          [attr.aria-pressed]="estadoFiltro === 'rechazados'"
+          (click)="seleccionarFiltroEstado('rechazados')">
+          Rechazados ({{ conteosEstado.rechazados }})
+        </button>
+      </div>
+
       <div
-        *ngIf="listaAlumnos.length === 0 && !busquedaTexto.trim()"
+        *ngIf="errorCargaAlumnos"
+        class="search-empty-state"
+        role="status"
+        aria-live="polite">
+        <ion-icon name="alert-circle-outline" aria-hidden="true"></ion-icon>
+        <p>No se pudo cargar la lista de egresados. Inténtalo de nuevo más tarde.</p>
+      </div>
+
+      <div
+        *ngIf="!errorCargaAlumnos && listaAlumnos.length === 0 && !busquedaTexto.trim() && estadoFiltro === 'todo'"
         class="search-empty-state"
         role="status"
         aria-live="polite">
@@ -39,10 +86,13 @@
         <p>Aún no hay egresados registrados.</p>
       </div>
 
-      <div *ngFor="let grupo of getAlumnosPorCarrera()" class="career-group">
+      <h3 *ngIf="estadoFiltro === 'aprobados' && listaAlumnosFiltrados.length" class="approved-section-title">
+        Alumnos aprobados ({{ conteosEstado.aprobados }})
+      </h3>
+      <div *ngFor="let grupo of alumnosPorCarrera; trackBy: trackByCarrera" class="career-group">
         <h3 class="career-group-title">{{ grupo.carrera }} ({{ grupo.alumnos.length }})</h3>
         <div class="student-list-container">
-          <div *ngFor="let estudiante of grupo.alumnos" class="student-list-item" (click)="abrirRevision(estudiante)">
+          <div *ngFor="let estudiante of grupo.alumnos; trackBy: trackByAlumno" class="student-list-item" (click)="abrirRevision(estudiante)">
             <div class="student-avatar">
               <ion-icon name="person-circle-outline"></ion-icon>
             </div>
@@ -50,7 +100,7 @@
               <h3>{{ estudiante.nombre }} {{ estudiante.primer_apellido }}</h3>
               <p>{{ estudiante.matricula_o_nomina }}</p>
               <div class="fases-badges">
-                <ion-badge *ngFor="let fase of estudiante.fases" class="estado-badge" [ngClass]="getClaseEstado(fase.estado)">
+                <ion-badge *ngFor="let fase of estudiante.fases; trackBy: trackByFase" class="estado-badge" [ngClass]="getClaseEstado(fase.estado)">
                   {{ fase.paso }}: {{ getResumenEstado(fase.estado) }}
                 </ion-badge>
                 <span *ngIf="!estudiante.fases || estudiante.fases.length === 0" class="badge-sin-fases">Sin fases enviadas</span>
@@ -61,7 +111,15 @@
         </div>
       </div>
       <div
-        *ngIf="busquedaTexto.trim() && listaAlumnosFiltrados.length === 0"
+        *ngIf="estadoFiltro !== 'todo' && listaAlumnosFiltrados.length === 0"
+        class="search-empty-state"
+        role="status"
+        aria-live="polite">
+        <ion-icon name="search-outline" aria-hidden="true"></ion-icon>
+        <p>No hay alumnos en esta categoría.</p>
+      </div>
+      <div
+        *ngIf="estadoFiltro === 'todo' && busquedaTexto.trim() && listaAlumnosFiltrados.length === 0"
         class="search-empty-state"
         role="status"
         aria-live="polite">
@@ -73,7 +131,13 @@
   </div>
 
   <!-- MODAL DE REVISIÓN -->
-  <ion-modal #revisionModal [isOpen]="isModalOpen" (didDismiss)="revisionDismissed()" class="premium-admin-modal">
+  <ion-modal
+    #revisionModal
+    [isOpen]="isModalOpen"
+    [backdropDismiss]="false"
+    [canDismiss]="puedeCerrarRevision"
+    (didDismiss)="revisionDismissed()"
+    class="premium-admin-modal">
     <ng-template>
       <ion-header lines="none">
         <ion-toolbar class="modal-toolbar">
@@ -120,8 +184,10 @@
           <ion-item
             lines="none"
             class="custom-select-item"
+            [class.read-only]="!esCoordinador"
             style="--background:#fff;--color:#1B396A;border:1px solid rgba(197,168,122,.4);border-radius:16px;color-scheme:light">
             <ion-select
+              *ngIf="esCoordinador"
               #etapaSelect
               style="--background:#fff;--color:#1B396A;--placeholder-color:#64748b;--icon-color:#C5A87A;color-scheme:light"
               [(ngModel)]="pasoSeleccionado"
@@ -134,6 +200,15 @@
               <ion-select-option *ngIf="esCoordinador || rolPanel === 'servicios_escolares'" value="paso4">Paso 4: Autorización Serv. Escolares</ion-select-option>
               <ion-select-option *ngIf="esCoordinador" value="paso5">Paso 5: Sustentación</ion-select-option>
             </ion-select>
+            <div
+              *ngIf="!esCoordinador"
+              class="readonly-stage"
+              role="textbox"
+              tabindex="0"
+              aria-label="Etapa a revisar"
+              aria-readonly="true">
+              {{ rolPanel === 'academia' ? 'Paso 2: Academias' : 'Paso 4: Autorización Serv. Escolares' }}
+            </div>
           </ion-item>
 
           <div *ngIf="esCoordinador && pasoSeleccionado === 'paso3'" class="protocol-date-section" style="margin:12px 0 20px">
@@ -171,10 +246,10 @@
             El egresado no ha subido documentos en esta etapa.
           </div>
           <div class="modal-docs-list">
-            <div *ngFor="let doc of getDocumentosPaso(pasoSeleccionado)" class="pdf-box">
+            <div *ngFor="let doc of getDocumentosPaso(pasoSeleccionado); trackBy: trackByDocumento" class="pdf-box">
               <ion-icon name="document-attach-outline" class="pdf-icon"></ion-icon>
               <div class="pdf-info">
-                <p class="doc-title-main">{{ doc.nombre_doc }}</p>
+                <p class="doc-title-main">{{ getEtiquetaDocumento(doc.nombre_doc) }}</p>
                 <p class="file-name-sub">{{ doc.nombre_archivo }}</p>
                 <ion-badge
                   *ngIf="doc.estado"
@@ -220,7 +295,9 @@
   <ion-modal
     #fechaModal
     [isOpen]="isFechaModalOpen"
-    (didDismiss)="isFechaModalOpen = false"
+    [backdropDismiss]="false"
+    [canDismiss]="puedeCerrarFecha"
+    (didDismiss)="fechaModalDismissed()"
     class="protocol-date-modal"
     style="--background:#fff;--color:#1B396A;--width:min(100vw,480px);--height:min(92dvh,760px);--border-radius:16px;color-scheme:light">
     <ng-template>
@@ -247,7 +324,7 @@
       <ion-footer class="protocol-date-footer">
         <ion-toolbar>
           <div class="protocol-date-actions">
-            <ion-button expand="block" fill="outline" (click)="isFechaModalOpen = false" [disabled]="guardandoFechaProtocolaria">
+            <ion-button expand="block" fill="outline" (click)="cerrarFechaModal()" [disabled]="guardandoFechaProtocolaria">
               Cancelar
             </ion-button>
             <ion-button
